@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "test": "node --test tests/domain.test.cjs",
+    "test": "node --test tests/domain.test.cjs tests/google-mail.test.cjs",
     "test:browser": "node tests/frontend.cjs"
   },
   "devDependencies": { "playwright": "1.58.2" }

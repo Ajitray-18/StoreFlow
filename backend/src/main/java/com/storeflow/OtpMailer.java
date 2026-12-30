@@ -21,7 +21,7 @@ import java.util.Map;
 class OtpMailer {
     private static final URI EMAIL_API=URI.create("https://api.brevo.com/v3/smtp/email");
     private final ObjectProvider<JavaMailSender> sender;
-    private final String mode, from, secret, apiKey;
+    private final String mode, from, secret, apiKey, scriptUrl, scriptSecret;
     private final boolean autoVerify;
     private final Environment environment;
     private final ObjectMapper json;
@@ -32,16 +32,19 @@ class OtpMailer {
               @Value("${storeflow.auth.sender:}") String from,
               @Value("${storeflow.auth.otp-secret}") String secret,
               @Value("${storeflow.auth.email-api-key:}") String apiKey,
+              @Value("${storeflow.auth.mail-script-url:}") String scriptUrl,
+              @Value("${storeflow.auth.mail-script-secret:}") String scriptSecret,
               @Value("${storeflow.auth.test-auto-verify:false}") boolean autoVerify) {
         this.sender=sender;this.environment=environment;this.json=json;this.mode=mode;this.from=from;
-        this.secret=secret;this.apiKey=apiKey;this.autoVerify=autoVerify;
+        this.secret=secret;this.apiKey=apiKey;this.scriptUrl=scriptUrl;this.scriptSecret=scriptSecret;this.autoVerify=autoVerify;
     }
     @PostConstruct void check(){
         boolean prod=Arrays.asList(environment.getActiveProfiles()).contains("prod");
-        if(!List.of("local","https","smtp").contains(mode))
+        if(!List.of("local","https","smtp","google-script").contains(mode))
             throw new IllegalStateException("Invalid email mode.");
         if(prod&&(local()||autoVerify||secret.length()<32||from.isBlank()||
-                (mode.equals("https")&&apiKey.isBlank())||(mode.equals("smtp")&&sender.getIfAvailable()==null)))
+                (mode.equals("https")&&apiKey.isBlank())||
+                (mode.equals("google-script")&&(!GoogleMailRelay.validUrl(scriptUrl)||!GoogleMailRelay.validSecret(scriptSecret)||!GoogleMailRelay.validSender(from)))||(mode.equals("smtp")&&sender.getIfAvailable()==null)))
             throw new IllegalStateException("Production requires configured email delivery and a strong OTP secret; development verification must be disabled.");
     }
     boolean local(){return mode.equals("local");}
@@ -67,6 +70,7 @@ class OtpMailer {
         if(local())return;
         String subject=purpose.equals("reset")?"StoreFlow password recovery":"Verify your StoreFlow account";
         String body="Your StoreFlow verification code is "+code+". It expires in 10 minutes. If you did not request this, ignore this email.";
+        if(mode.equals("google-script")){GoogleMailRelay.send(client,json,scriptUrl,scriptSecret,from,email,code,purpose);return;}
         if(mode.equals("https")){sendHttps(client,json,EMAIL_API,apiKey,from,email,subject,body);return;}
         JavaMailSender mail=sender.getIfAvailable();
         if(mail==null)throw new ApiException(503,"Email service is not configured.");

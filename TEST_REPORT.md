@@ -41,3 +41,7 @@ The regular Maven clean verify pipeline was not completed in this workspace beca
 - Check free-host cold-start/wake-up behavior and public HTTPS health.
 
 This report distinguishes local test evidence from cloud readiness; it does not certify production uptime, security or accounting compliance.
+
+## Gmail relay follow-up
+
+The initial release above is the historical local test evidence. The GitHub CI runner was subsequently pinned to Ubuntu 24.04 and all checks passed. The Gmail relay update adds seven locally passed Node mock tests (signature, replay, expiry, sender, single recipient, quota and provider failure), two Java tests for the signing contract and input validation, and a new GitHub CI run. Live Gmail delivery still requires authorized Apps Script deployment and secrets.

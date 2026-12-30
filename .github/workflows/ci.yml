@@ -15,7 +15,7 @@ jobs:
         with:
           node-version: '22'
       - run: node --check frontend/script.js && node --check frontend/domain.js && node --check frontend/operations.js && node --check frontend/advanced.js && node --check frontend/sw.js
-      - run: node --test tests/domain.test.cjs
+      - run: node --test tests/domain.test.cjs tests/google-mail.test.cjs
       - run: mvn -B -f backend/pom.xml clean verify
       - run: npm install --no-audit --no-fund
       - run: npx playwright install --with-deps chromium

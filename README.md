@@ -54,6 +54,7 @@ StoreFlow/
     src/main/java/com/storeflow/  auth, store/RBAC, transaction and REST logic
     src/main/resources/          schema and local/production configuration
     src/test/java/               Java integration/unit tests
+  integrations/google-mail/     dedicated Gmail OTP relay and setup
   licenses/                     bundled ZXing dependency license notices
   tests/                        JS unit, API, desktop/mobile and auth browser tests
   .github/workflows/ci.yml        clean build, browser and authenticated API CI
@@ -68,11 +69,11 @@ Data is stored in a relational account, session, verification, membership and au
 
 Use a separate GitHub repository and Render account only after the owner approves the new connections. No existing CampusHub repository, database or account should be reused. Source code includes no real credentials.
 
-The chosen topology is **one Render web service** serving both frontend and backend, a separate persistent MySQL-compatible SQL database (e.g. TiDB if an eligible free plan is available), and HTTPS transactional email. No Vercel instance is necessary. This avoids cross-origin configuration and duplicate hosting.
+The chosen topology is **one Render web service** serving both frontend and backend, a separate persistent MySQL-compatible SQL database (e.g. TiDB if an eligible free plan is available), and HTTPS transactional email from a dedicated Gmail account. No Vercel instance is necessary. This avoids cross-origin configuration and duplicate hosting.
 
 1. Create an authorized new GitHub repository and upload the contents of the StoreFlow directory, including the hidden .github folder and render.yaml. Confirm CI completes the standard Maven build.
 2. Provision a separate SQL database under an approved eligible free allowance. Configure a database user scoped to this project, with schema creation permissions for initial startup. Never use the CampusHub database or send secrets in chat. Production uses a TLS certificate-verified JDBC URL, for example `jdbc:mysql://YOUR_HOST:4000/storeflow?sslMode=VERIFY_IDENTITY` (adapt host/port with the verified provider instructions).
-3. Configure an authorized transactional email provider with sender verification. The default implementation uses the Brevo-compatible HTTPS API at https://api.brevo.com/v3/smtp/email. Only enable a provider if its account terms, sender requirements and free limits are suitable. Standard SMTP is not viable on Render free services; their outbound SMTP ports are blocked. Production's optional SMTP mode is included only for hosting where it is permitted.
+3. Configure an authorized transactional email provider with sender verification. The default Render implementation uses a project-owned Google Apps Script MailApp relay with signed, narrowly scoped OTP requests. See integrations/google-mail/README.md. Brevo-compatible HTTPS API support remains available as an optional configuration. Only enable a provider if its account terms, sender requirements and free limits are suitable. Standard SMTP is not viable on Render free services; their outbound SMTP ports are blocked. Production's optional SMTP mode is included only for hosting where it is permitted.
 4. Deploy the repository's Render Blueprint. It explicitly requests the free web plan. Stop if the dashboard proposes any paid resource. Choose environment values in the provider dashboards or secret settings, not the source repository.
 5. Verify the deployed health endpoint, complete real email delivery and password reset tests, test multi-store/cashier isolation and actual database persistence across a restart. Use synthetic data only until these checks pass. Then share the public URL if desired.
 
@@ -84,12 +85,13 @@ Environment variables for Render:
 | DB_USER | dedicated database username |
 | DB_PASSWORD | secret database password |
 | OTP_SECRET | generated private secret, at least 32 characters (Blueprint generateValue) |
-| EMAIL_API_KEY | secret HTTPS transactional email API key |
+| MAIL_SCRIPT_URL | dedicated Apps Script web app HTTPS /exec URL |
+| MAIL_SCRIPT_SECRET | private 64-hex shared HMAC secret, same in Apps Script properties |
 | MAIL_FROM | verified project sender address |
-| MAIL_MODE | optional; defaults to https |
+| MAIL_MODE | google-script (Blueprint default) |
 | PORT | injected by Render |
 
-The production profile binds on 0.0.0.0, requires real email configuration and refuses development OTP mode. For other hosts only, optional MAIL_MODE=smtp enables MAIL_HOST, MAIL_PORT, MAIL_USER, MAIL_PASSWORD, MAIL_FROM with mandatory STARTTLS and server identity checks.
+The production profile binds on 0.0.0.0, requires real email configuration and refuses development OTP mode. Optional MAIL_MODE=https uses the existing Brevo-compatible EMAIL_API_KEY path. For other hosts only, optional MAIL_MODE=smtp enables MAIL_HOST, MAIL_PORT, MAIL_USER, MAIL_PASSWORD, MAIL_FROM with mandatory STARTTLS and server identity checks.
 
 The database schema is created on startup using `CREATE TABLE IF NOT EXISTS`. Use a fresh, project-specific database. Actual compatibility with the chosen remote database, email sender verification, free quotas and deployment health must be tested when the new accounts are available.
 
