@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#202037"><title>StoreFlow | Retail workspace</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css"><script src="domain.js" defer></script><script src="operations.js" defer></script><script src="vendor/zxing-browser.min.js" defer></script><script src="advanced.js" defer></script><script src="api-config.js" defer></script><script src="script.js" defer></script>
+<link rel="stylesheet" href="style.css"><script src="domain.js" defer></script><script src="operations.js" defer></script><script src="vendor/zxing-browser.min.js" defer></script><script src="advanced.js" defer></script><script src="upgrade.js" defer></script><script src="api-config.js" defer></script><script src="script.js" defer></script>
 </head>
 <body>
 <aside class="sidebar" id="sidebar" hidden>
@@ -30,8 +30,9 @@
 <main>
 <header class="topbar">
 <div class="header-left"><button id="menu" class="icon-button mobile-menu" aria-label="Open navigation" aria-expanded="false">☰</button><span class="breadcrumb">Workspace <span> / </span> <b id="breadcrumb">Overview</b></span></div>
-<div class="header-actions"><span class="date" id="today"></span><button class="icon-button" id="theme" aria-label="Toggle theme">☾</button><span class="avatar" aria-label="Local store profile">SF</span></div>
+<div class="header-actions"><span class="date" id="today"></span><button class="icon-button" id="theme" aria-label="Toggle theme">☾</button><div id="workspaceTools" class="workspace-tools" hidden><button type="button" class="icon-button" id="workspaceSearch" aria-label="Search workspace" title="Search (Ctrl+K)">⌕</button><button type="button" class="icon-button notification-button" id="workspaceBell" aria-label="Notifications">♢<small id="notificationCount" hidden></small></button><button type="button" class="icon-button" id="workspaceHelp" aria-label="Help">?</button></div><button type="button" id="headerProfile" class="avatar" aria-label="Store settings" hidden>SF</button></div>
 </header>
+<div id="liveConnection" class="live-connection" role="status" hidden></div>
 <div class="content" id="app"><section class="card panel auth-card loading-card" role="status"><span class="brandmark">S</span><h1>StoreFlow</h1><p class="muted"><span class="connection-spinner" aria-hidden="true"></span> Connecting to your workspace…</p></section></div>
 </main>
 <dialog id="modal"><form id="modalForm"><div class="modal-head"><h2 id="modalTitle"></h2><button class="icon-button" type="button" id="closeModal" aria-label="Close dialog">×</button></div><div id="modalBody"></div><p id="formError" class="error" role="alert"></p><div class="modal-actions"><button class="btn secondary" id="cancelModal" type="button">Cancel</button><button class="btn primary" id="modalSubmit" type="submit">Save</button></div></form></dialog>

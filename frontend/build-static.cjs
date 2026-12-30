@@ -7,7 +7,7 @@ const local=origin.protocol==="http:"&&["127.0.0.1","localhost"].includes(origin
 if((origin.protocol!=="https:"&&!local)||origin.username||origin.password||origin.pathname!=="/"||origin.search||origin.hash)throw Error("Specify the backend HTTPS origin only.");
 const out=path.join(__dirname,"dist");
 fs.rmSync(out,{recursive:true,force:true});fs.mkdirSync(out,{recursive:true});
-for(const file of ["index.html","style.css","domain.js","operations.js","advanced.js","script.js","sw.js","manifest.webmanifest","icon-192.png","icon-512.png","vendor"])
+for(const file of ["index.html","style.css","domain.js","operations.js","advanced.js","upgrade.js","script.js","sw.js","manifest.webmanifest","icon-192.png","icon-512.png","vendor"])
  fs.cpSync(path.join(__dirname,file),path.join(out,file),{recursive:true});
 fs.writeFileSync(path.join(out,"api-config.js"),"window.STOREFLOW_API_ORIGIN = "+JSON.stringify(origin.origin)+";\n");
 const p=path.join(out,"index.html");

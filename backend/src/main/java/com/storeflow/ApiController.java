@@ -27,6 +27,10 @@ class ApiController {
     @PostMapping("/auth/forgot") Object forgot(@RequestBody String body,HttpServletRequest r){return auth.resend(parse(body),r.getRemoteAddr(),"reset");}
     @PostMapping("/auth/reset") Object reset(@RequestBody String body,HttpServletRequest r){return auth.reset(parse(body),r.getRemoteAddr());}
     @PostMapping("/auth/logout") Object logout(HttpServletRequest r){auth.logout(token(r));return Map.of("status","ok");}
+    @GetMapping("/auth/profile") Object profile(HttpServletRequest r){return auth.profile(token(r));}
+    @GetMapping("/auth/sessions") Object sessions(HttpServletRequest r){return auth.sessions(token(r));}
+    @DeleteMapping("/auth/sessions/{id}") Object revokeSession(@PathVariable("id") String id,HttpServletRequest r){auth.revokeSession(token(r),id);return Map.of("status","ok");}
+    @PostMapping("/auth/logout-all") Object logoutAll(HttpServletRequest r){auth.logoutAll(token(r));return Map.of("status","ok");}
     @GetMapping("/workspace") Object workspace(HttpServletRequest r){return service.read(token(r),store(r));}
     @PutMapping("/workspace") Object update(@RequestBody String body,HttpServletRequest r){return service.update(token(r),store(r),parse(body));}
     @PostMapping("/workspace/operation") Object operation(@RequestBody String body,HttpServletRequest r){return service.operation(token(r),store(r),parse(body));}
@@ -37,6 +41,8 @@ class ApiController {
     @GetMapping("/stores/members") Object members(HttpServletRequest r){return service.members(token(r),store(r));}
     @PostMapping("/stores/members") Object member(@RequestBody String body,HttpServletRequest r){return service.member(token(r),store(r),parse(body));}
     @DeleteMapping("/stores/members/{id}") Object remove(@PathVariable("id") String id,HttpServletRequest r){return service.removeMember(token(r),store(r),id);}
+    @GetMapping("/stores/shifts") Object shifts(HttpServletRequest r){return service.shifts(token(r),store(r));}
+    @PostMapping("/stores/shifts") Object shift(@RequestBody String body,HttpServletRequest r){return service.shift(token(r),store(r),parse(body));}
     @GetMapping("/stores/audit") Object audit(HttpServletRequest r){return service.auditLog(token(r),store(r));}
     @ExceptionHandler(ApiException.class) ResponseEntity<?> error(ApiException ex){return ResponseEntity.status(ex.status).body(Map.of("error",ex.getMessage()));}
 }

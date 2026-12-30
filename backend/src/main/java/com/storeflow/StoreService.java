@@ -51,6 +51,12 @@ class StoreService {
                 ObjectNode safe=sale.deepCopy();for(JsonNode x:safe.path("items"))((ObjectNode)x).put("cost",0);receipts.add(safe);
             }
             state.set("sales",receipts);
+            Set<String> ownSales=new HashSet<>();for(JsonNode sale:receipts)ownSales.add(sale.path("id").asText());
+            ArrayNode safeReturns=json.createArrayNode();
+            for(JsonNode r:state.path("returns"))if(ownSales.contains(r.path("saleId").asText())){
+                ObjectNode safe=r.deepCopy();for(JsonNode x:safe.path("items"))((ObjectNode)x).put("cost",0);safeReturns.add(safe);
+            }
+            state.set("returns",safeReturns);
             for(String k:List.of("suppliers","purchases","movements","customers","expenses"))state.putArray(k);
         }
         return Map.of("revision",snap.revision(),"state",state,"store",Map.of("id",s.id(),"name",s.name(),"role",s.role()));
@@ -69,26 +75,26 @@ class StoreService {
         String actor=auth.account(header);Store s=access(actor,store);manager(s);Snapshot old=snapshot(s);
         checkRevision(old,WorkspaceValidator.integer(data,"revision",0,WorkspaceValidator.MAX_SAFE-1));
         JsonNode next=data.path("state");
-        WorkspaceValidator.require(next.path("sales").size()==old.state().path("sales").size()&&next.path("purchases").size()==old.state().path("purchases").size(),"Record sales and purchases through the transaction API.");
+        WorkspaceValidator.require(next.path("sales").size()==old.state().path("sales").size()&&next.path("purchases").size()==old.state().path("purchases").size()&&next.path("returns").size()==old.state().path("returns").size(),"Record sales and purchases through the transaction API.");
         return save(s,actor,old,next,"Workspace updated",false);
     }
     @Transactional public Map<String,Object> operation(String header,String store,JsonNode data){
         String actor=auth.account(header);Store s=access(actor,store);Snapshot old=snapshot(s);
-        String action=WorkspaceValidator.str(data,"action",20);boolean sale=action.equals("sale");
-        WorkspaceValidator.require(sale||action.equals("purchase"),"Invalid transaction action.");if(!sale)manager(s);
+        String action=WorkspaceValidator.str(data,"action",20);boolean sale=action.equals("sale"),refund=action.equals("return");
+        WorkspaceValidator.require(sale||refund||action.equals("purchase"),"Invalid transaction action.");if(!sale)manager(s);
         JsonNode payload=data.path("payload");String id=WorkspaceValidator.str(payload,"id",80);
-        for(JsonNode row:old.state().path(sale?"sales":"purchases"))if(id.equals(row.path("id").asText())){
+        for(JsonNode row:old.state().path(sale?"sales":refund?"returns":"purchases"))if(id.equals(row.path("id").asText())){
             if(!actor.equals(row.path("actorId").asText()))throw new ApiException(409,"Transaction ID already exists.");
             return response(s,actor,old);
         }
         checkRevision(old,WorkspaceValidator.integer(data,"revision",0,WorkspaceValidator.MAX_SAFE-1));
-        ObjectNode next=WorkspaceOperations.transact(old.state(),payload,sale,actor,json);
-        return save(s,actor,old,next,sale?"Sale recorded":"Purchase recorded",false);
+        ObjectNode next=refund?WorkspaceOperations.refund(old.state(),payload,actor,json):WorkspaceOperations.transact(old.state(),payload,sale,actor,json);
+        return save(s,actor,old,next,sale?"Sale recorded":refund?"Return recorded":"Purchase recorded",false);
     }
     @Transactional public Map<String,Object> restore(String header,String store,JsonNode data){
         String actor=auth.account(header);Store s=access(actor,store);owner(s);Snapshot old=snapshot(s);
         checkRevision(old,WorkspaceValidator.integer(data,"revision",0,WorkspaceValidator.MAX_SAFE-1));
-        for(String key:List.of("products","sales","purchases","movements","suppliers","customers","expenses"))
+        for(String key:List.of("products","sales","purchases","movements","suppliers","customers","expenses","returns"))
             WorkspaceValidator.require(old.state().path(key).isEmpty(),"Restore is allowed only into an empty store.");
         JsonNode uploaded=data.path("state");WorkspaceValidator.require(uploaded.isObject()&&!uploaded.path("demo").asBoolean(),"Select a real workspace backup, not demo data.");
         ObjectNode next=WorkspaceOperations.upgrade(uploaded,json);
@@ -138,6 +144,30 @@ class StoreService {
     public List<Map<String,Object>> auditLog(String header,String store){
         String actor=auth.account(header);Store s=access(actor,store);manager(s);
         return db.query("SELECT a.action_name,a.created_at,u.email FROM sf_audit a LEFT JOIN sf_accounts u ON u.account_id=a.actor_id WHERE a.store_id=? ORDER BY a.created_at DESC LIMIT 100",(r,i)->Map.of("action",r.getString(1),"time",r.getLong(2),"actor",Objects.toString(r.getString(3),"Unknown")),s.id());
+    }
+    public Map<String,Object> shifts(String header,String store){
+        String actor=auth.account(header);Store s=access(actor,store);
+        String sql="SELECT h.shift_id,a.email,h.started_at,h.ended_at,h.account_id FROM sf_shifts h JOIN sf_accounts a ON a.account_id=h.account_id WHERE h.store_id=?";
+        List<Map<String,Object>> rows=db.query(sql+(s.role().equals("CASHIER")?" AND h.account_id=?":"")+" ORDER BY h.started_at DESC LIMIT 100",
+            (r,i)->Map.<String,Object>of("id",r.getString(1),"email",r.getString(2),"start",r.getLong(3),"end",r.getLong(4),"mine",actor.equals(r.getString(5))),
+            s.role().equals("CASHIER")?new Object[]{s.id(),actor}:new Object[]{s.id()});
+        boolean active=db.queryForObject("SELECT COUNT(*) FROM sf_shifts WHERE store_id=? AND account_id=? AND ended_at=0",Integer.class,s.id(),actor)>0;
+        return Map.of("rows",rows,"active",active);
+    }
+    @Transactional public Map<String,Object> shift(String header,String store,JsonNode body){
+        String actor=auth.account(header);Store s=access(actor,store);
+        String action=WorkspaceValidator.str(body,"action",10);WorkspaceValidator.require(Set.of("start","end").contains(action),"Invalid shift action.");
+        // Serialize shift changes for this store; stock revisions are independent.
+        db.queryForObject("SELECT store_id FROM sf_stores WHERE store_id=? FOR UPDATE",String.class,s.id());
+        int active=db.queryForObject("SELECT COUNT(*) FROM sf_shifts WHERE store_id=? AND account_id=? AND ended_at=0",Integer.class,s.id(),actor);
+        if(action.equals("start")){
+            WorkspaceValidator.require(active==0,"You already have an open shift.");
+            db.update("INSERT INTO sf_shifts(shift_id,store_id,account_id,started_at,ended_at) VALUES (?,?,?,?,0)",UUID.randomUUID().toString(),s.id(),actor,AuthService.now());
+        }else{
+            WorkspaceValidator.require(active==1,"No open shift found.");
+            db.update("UPDATE sf_shifts SET ended_at=? WHERE store_id=? AND account_id=? AND ended_at=0",AuthService.now(),s.id(),actor);
+        }
+        audit(s,actor,action.equals("start")?"Shift started":"Shift ended");return shifts(header,store);
     }
     void health(){db.queryForObject("SELECT 1", Integer.class);}
 }

@@ -25,7 +25,7 @@ const StoreFlowDomain = (() => {
     return s;
   };
   const stockState = p => p.stock === 0 ? "out" : p.stock <= p.reorder ? "low" : "ok";
-  const fresh = () => ({schemaVersion:3,demo:false,products:[],sales:[],suppliers:[],purchases:[],movements:[],customers:[],expenses:[]});
+  const fresh = () => ({schemaVersion:3,demo:false,products:[],sales:[],suppliers:[],purchases:[],movements:[],customers:[],expenses:[],returns:[]});
   function movement(next,p,type,delta,date,reference,reason) {
     if(next.movements.length>=20000)throw Error("Stock history has reached its limit.");
     next.movements.unshift({id:"movement-"+(next.movements.length+1),productId:p.id,name:p.name,sku:p.sku,type,delta,balance:p.stock,date:day(date),reference:optionalText(reference,100),reason:optionalText(reason,160)});
@@ -33,7 +33,7 @@ const StoreFlowDomain = (() => {
   // A v1 workspace starts a new ledger from its existing stock, not a fabricated
   // history of earlier sales. Existing records are preserved unchanged.
   function upgrade(state,date=today()){
-    const next=clone(state);
+    const next=clone(state);if(!Array.isArray(next.returns))next.returns=[];
     if(next.schemaVersion===2||next.schemaVersion===3){
       if(!["products","sales","suppliers","purchases","movements"].every(k=>Array.isArray(next[k])))throw Error("Invalid workspace.");
       if(next.schemaVersion===2){next.schemaVersion=3;next.customers=[];next.expenses=[];}
@@ -49,7 +49,7 @@ const StoreFlowDomain = (() => {
   function upsertProduct(state, raw, existingId, options={}) {
     const date=options.date||today();
     const p = {
-      id: text(raw.id, 80), name: text(raw.name, 100), sku: text(raw.sku, 40), category: text(raw.category, 60), barcode:optionalText(raw.barcode,80),
+      id: text(raw.id, 80), name: text(raw.name, 100), sku: text(raw.sku, 40), category: text(raw.category, 60), barcode:optionalText(raw.barcode,80),batch:optionalText(raw.batch,80),expiry:raw.expiry?day(raw.expiry):"",location:optionalText(raw.location,80),
       price: whole(raw.price, 0, 1e9, "selling price"), cost: whole(raw.cost, 0, 1e9, "cost price"),
       stock: whole(raw.stock, 0, 1e6, "stock quantity"), reorder: whole(raw.reorder, 0, 1e6, "reorder level")
     };
@@ -100,8 +100,23 @@ const StoreFlowDomain = (() => {
       total=whole(total+p.price*qty,0,Number.MAX_SAFE_INTEGER,"sale total");
       movement(next,p,"sale",-qty,date,id,"");
     }
-    next.sales.unshift({id,customer,...(customerId?{customerId}:{}),date,items,total});
+    const discount=whole(Number(input.discount??0),0,total,"discount"),payment=input.payment||"UNSPECIFIED";
+    if(!["CASH","UPI","CARD","OTHER","UNSPECIFIED"].includes(payment))throw Error("Invalid payment method.");
+    next.sales.unshift({id,customer,...(customerId?{customerId}:{}),date,items,subtotal:total,discount,payment,createdAt:Math.floor(Date.now()/1000),total:total-discount});
     return next;
+  }
+  function refundSale(state,input){
+    const next=upgrade(state),id=text(input.id,80),saleId=text(input.saleId,80),reason=text(input.reason,160),date=day(input.date);
+    const sale=next.sales.find(s=>s.id===saleId);
+    if(!sale||next.returns.some(r=>r.id===id||r.saleId===saleId))throw Error("Receipt is missing or has already been returned.");
+    if(typeof input.restock!=="boolean")throw Error("Select a restock option.");
+    if(input.restock)for(const line of sale.items){
+      const p=next.products.find(p=>p.id===line.productId);if(!p)throw Error("Returned product is no longer in inventory.");
+      const total=whole(p.stock+line.qty,0,1e6,"stock quantity");
+      p.cost=Math.round((p.cost*p.stock+line.cost*line.qty)/total);p.stock=total;
+      movement(next,p,"return",line.qty,date,id,reason);
+    }
+    next.returns.unshift({id,saleId,reason,date,restock:input.restock,total:sale.total,items:clone(sale.items),actorId:"local-demo"});return next;
   }
   function upsertSupplier(state,raw,existingId){
     const next=upgrade(state);
@@ -173,7 +188,7 @@ const StoreFlowDomain = (() => {
   }
   const expenseTotal=arr=>arr.filter(e=>!e.voided).reduce((n,e)=>n+e.amount,0);
   const sum = arr => arr.reduce((a,s) => a + s.total,0);
-  const profit = arr => arr.reduce((a,s) => a + s.items.reduce((b,x) => b + (x.price - x.cost) * x.qty,0),0);
+  const profit = arr => arr.reduce((a,s) => a + s.items.reduce((b,x) => b + (x.price - x.cost) * x.qty,0)-(s.discount||0),0);
   function csv(rows) {
     return rows.map(row => row.map(v => {
       let x=String(v??"");
@@ -202,9 +217,9 @@ const StoreFlowDomain = (() => {
     const amount=v=>{const s=v.trim();if(!/^\d+(?:\.\d{1,2})?$/.test(s))throw Error("Enter a valid INR amount.");return Math.round(Number(s)*100)};
     const qty=v=>{if(!/^\d+$/.test(v.trim()))throw Error("Use a whole number for stock and reorder.");return Number(v.trim())};
     let next=upgrade(state,date);
-    for(let i=0;i<rows.length;i++){const r=rows[i];try{if(r.length!==header.length)throw Error("Wrong column count.");next=upsertProduct(next,{id:idFactory(),name:get(r,"name"),sku:get(r,"sku"),barcode:get(r,"barcode"),category:get(r,"category"),price:amount(get(r,"price inr")),cost:amount(get(r,"cost inr")),stock:qty(get(r,"stock")),reorder:qty(get(r,"reorder"))},null,{date});}catch(e){throw Error("CSV row "+(i+2)+": "+e.message)}}
+    for(let i=0;i<rows.length;i++){const r=rows[i];try{if(r.length!==header.length)throw Error("Wrong column count.");next=upsertProduct(next,{id:idFactory(),name:get(r,"name"),sku:get(r,"sku"),barcode:get(r,"barcode"),batch:get(r,"batch"),expiry:get(r,"nearest expiry"),location:get(r,"location"),category:get(r,"category"),price:amount(get(r,"price inr")),cost:amount(get(r,"cost inr")),stock:qty(get(r,"stock")),reorder:qty(get(r,"reorder"))},null,{date});}catch(e){throw Error("CSV row "+(i+2)+": "+e.message)}}
     return next;
   }
-  return {fresh,upgrade,upsertProduct,deleteProduct,recordSale,upsertSupplier,recordPurchase,upsertCustomer,recordExpense,voidExpense,findProduct,expenseTotal,parseCsv,importProducts,stockState,sum,profit,csv};
+  return {fresh,upgrade,upsertProduct,deleteProduct,recordSale,refundSale,upsertSupplier,recordPurchase,upsertCustomer,recordExpense,voidExpense,findProduct,expenseTotal,parseCsv,importProducts,stockState,sum,profit,csv};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = StoreFlowDomain;

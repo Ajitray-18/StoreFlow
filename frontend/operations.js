@@ -53,7 +53,7 @@ function purchaseDetail(id){
   openForm("Purchase details",'<article class="receipt"><h2>StoreFlow · Purchase record</h2><p>'+esc(p.supplierName)+' · '+fmtDate(p.date)+'</p><p>Supplier reference: '+esc(p.reference||"—")+'</p><table><thead><tr><th>Product</th><th>Qty</th><th class="num">Amount</th></tr></thead><tbody>'+p.items.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+x.qty+'</td><td class="num">'+money(x.cost*x.qty)+'</td></tr>').join("")+'</tbody></table><div class="total-box"><span>Total cost</span><span>'+money(p.total)+'</span></div></article>',()=>{});
   $("modalSubmit").textContent="Print / Save PDF";$("cancelModal").textContent="Close";$("modalForm").onsubmit=e=>{e.preventDefault();window.print()};
 }
-const moveLabels={opening:"Opening balance",purchase:"Purchase received",sale:"Sale",adjustment:"Manual adjustment"};
+const moveLabels={opening:"Opening balance",purchase:"Purchase received",sale:"Sale",adjustment:"Manual adjustment",return:"Sales return"};
 function ledgerRows(){
   const q=ledgerQuery.trim().toLowerCase();
   const rows=state.movements.filter(m=>(ledgerType==="all"||m.type===ledgerType)&&(!q||[m.name,m.sku,m.reference,m.reason].some(x=>x.toLowerCase().includes(q))));

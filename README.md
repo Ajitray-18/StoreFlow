@@ -1,4 +1,4 @@
-# StoreFlow 1.0.0
+# StoreFlow 2.0 — workspace usability update
 
 An independent, full-stack retail management portfolio project. Its architecture follows the Java + JavaScript + SQL workflow used in CampusHub, but its project files, users and future deployment will be separate. No paid API is required for local use.
 
@@ -20,6 +20,14 @@ An independent, full-stack retail management portfolio project. Its architecture
 - Docker and Render Blueprint, GitHub CI for Java and browser tests.
 
 All monetary values are stored as integer paise. Stock, sales, supplier purchases and workspace revisions are validated by the server, not trusted from the browser. This is a small-store MVP, not a certified accounting or GST invoicing system.
+
+## Workspace 2.0 features
+- Sticky header and global search, keyboard shortcuts, first-store onboarding, dashboard visibility preferences, help, and English/Hindi navigation (forms and error messages remain English).
+- Discount and payment-method records, full returns with optional restocking, immutable source receipts, and net revenue/gross result after refunds. No payment processing or money transfer.
+- Product-level batch reference, nearest expiry and shelf location, restock suggestions, and stock adjustment reasons. This is not multi-lot inventory allocation.
+- Receipt contact details and footer, on-screen stock/expiry/daily sales reminders, monthly sales insights, active account sessions with revocation, role-scoped shift tracking. Sessions are identified without exposing credentials; email OTP transport stays unchanged.
+- Branded waiting message, elapsed time, and quicker health check retries only on active demand; free backend cold-start time remains controlled by the host.
+- Existing manager/cashier roles remain fixed. No background notification scheduler or paid services added.
 
 ## Fast local run (Windows, Mac, Linux)
 

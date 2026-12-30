@@ -16,7 +16,7 @@ final class WorkspaceOperations {
             for(JsonNode p:n.path("products"))movement(n,(ObjectNode)p,"opening",p.path("stock").longValue(),today(),"","Opening stock at upgrade");
         }
         if(v<3){n.putArray("customers");n.putArray("expenses");}
-        n.put("schemaVersion",3);return n;
+        n.put("schemaVersion",3);if(!n.has("returns"))n.putArray("returns");return n;
     }
     private static ArrayNode array(ObjectNode n,String k){return (ArrayNode)n.path(k);}
     private static ObjectNode find(JsonNode array,String id){for(JsonNode n:array)if(id.equals(n.path("id").asText()))return (ObjectNode)n;return null;}
@@ -70,7 +70,42 @@ final class WorkspaceOperations {
             }
             WorkspaceValidator.require(total<=WorkspaceValidator.MAX_SAFE,"Transaction total too large.");
         }
+        if(sale){
+            long discount=input.has("discount")?WorkspaceValidator.integer(input,"discount",0,total):0;
+            String payment=input.has("payment")?WorkspaceValidator.str(input,"payment",12):"UNSPECIFIED";
+            WorkspaceValidator.require(Set.of("CASH","UPI","CARD","OTHER","UNSPECIFIED").contains(payment),"Invalid payment method.");
+            record.put("discount",discount).put("payment",payment).put("subtotal",total);
+            record.put("createdAt",AuthService.now());
+            total-=discount;
+        }
         record.put("total",total);records.insert(0,record);return n;
+    }
+    static ObjectNode refund(JsonNode previous,JsonNode input,String actor,ObjectMapper json){
+        ObjectNode n=upgrade(previous,json);
+        String id=WorkspaceValidator.str(input,"id",80),saleId=WorkspaceValidator.str(input,"saleId",80),reason=WorkspaceValidator.str(input,"reason",160).trim();
+        ArrayNode returns=array(n,"returns");
+        WorkspaceValidator.require(returns.size()<10000,"Return limit reached.");
+        ObjectNode sale=find(n.path("sales"),saleId);WorkspaceValidator.require(sale!=null,"Original receipt not found.");
+        for(JsonNode r:returns)WorkspaceValidator.require(!saleId.equals(r.path("saleId").asText()),"This receipt has already been returned.");
+        WorkspaceValidator.require(input.path("restock").isBoolean(),"Choose whether items are sellable.");
+        boolean restock=input.path("restock").asBoolean();String date=today();
+        ObjectNode record=json.createObjectNode().put("id",id).put("saleId",saleId).put("date",date).put("reason",reason)
+            .put("restock",restock).put("total",sale.path("total").longValue()).put("actorId",actor);
+        ArrayNode items=record.putArray("items");
+        for(JsonNode line:sale.path("items")){
+            String productId=line.path("productId").asText();long qty=line.path("qty").longValue();
+            items.add(line.deepCopy());
+            if(restock){
+                ObjectNode product=find(n.path("products"),productId);
+                WorkspaceValidator.require(product!=null,"A returned product was deleted; use a non-restocking return.");
+                long stock=product.path("stock").longValue();
+                WorkspaceValidator.require(stock+qty<=WorkspaceValidator.MAX_QUANTITY,"Stock exceeds maximum.");
+                long cost=product.path("cost").longValue(),returnedCost=line.path("cost").longValue();
+                product.put("stock",stock+qty).put("cost",Math.round((double)(stock*cost+qty*returnedCost)/(stock+qty)));
+                movement(n,product,"return",qty,date,id,reason);
+            }
+        }
+        returns.insert(0,record);return n;
     }
     private WorkspaceOperations(){}
 }

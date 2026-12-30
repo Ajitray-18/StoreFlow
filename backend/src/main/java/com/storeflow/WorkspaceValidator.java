@@ -29,6 +29,9 @@ final class WorkspaceValidator {
             str(p,"name",100); str(p,"category",60);
             integer(p,"price",0,MAX_MONEY); integer(p,"cost",0,MAX_MONEY);
             integer(p,"stock",0,MAX_QUANTITY); integer(p,"reorder",0,MAX_QUANTITY);
+            if(p.has("batch"))optional(p,"batch",80);
+            if(p.has("expiry")){String expiry=optional(p,"expiry",10);if(!expiry.isBlank())validDate(expiry);}
+            if(p.has("location"))optional(p,"location",80);
         }
         for (JsonNode s : suppliers) {
             require(s.isObject(),"Invalid supplier.");
@@ -64,6 +67,19 @@ final class WorkspaceValidator {
             if(!ref.isBlank())require(supplierReferences.add(supplierId+"\n"+ref.toLowerCase(Locale.ROOT)),"Duplicate supplier invoice reference.");
             validateItems(p,false);
         }
+        Map<String,JsonNode> returnMap=new HashMap<>();Set<String> returnedSales=new HashSet<>();
+        if(root.has("returns"))for(JsonNode r:array(root,"returns",10000)){
+            String id=str(r,"id",80),saleId=str(r,"saleId",80);
+            require(returnMap.put(id,r)==null&&returnedSales.add(saleId),"Duplicate return.");
+            JsonNode sale=saleMap.get(saleId);require(sale!=null,"Return receipt missing.");
+            date(r);str(r,"reason",160);str(r,"actorId",80);require(r.path("restock").isBoolean(),"Invalid restock option.");
+            require(integer(r,"total",0,MAX_SAFE)==sale.path("total").longValue(),"Return amount must equal original receipt.");
+            require(r.path("items").equals(sale.path("items")),"Return items must equal original receipt.");
+        }
+        if(root.has("profile")){
+            JsonNode p=root.path("profile");require(p.isObject(),"Invalid store profile.");
+            for(String k:List.of("phone","address","receiptFooter"))optional(p,k,k.equals("phone")?40:250);
+        }
         // Walk the newest-first ledger in chronological order, ensuring every
         // product starts with an opening balance and never has negative stock.
         Map<String,Long> balances=new HashMap<>();
@@ -83,9 +99,10 @@ final class WorkspaceValidator {
                 if(type.equals("adjustment")){
                     require(delta!=0&&!reason.isBlank()&&ref.isBlank(),"Adjustment requires a reason.");
                 } else {
-                    require(type.equals("sale")||type.equals("purchase"),"Invalid movement type.");
-                    JsonNode source=(type.equals("sale")?saleMap:purchaseMap).get(ref);
+                    require(Set.of("sale","purchase","return").contains(type),"Invalid movement type.");
+                    JsonNode source=(type.equals("sale")?saleMap:type.equals("purchase")?purchaseMap:returnMap).get(ref);
                     require(source!=null,"Movement reference does not exist.");
+                    if(type.equals("return"))require(source.path("restock").asBoolean(),"Non-restocking return cannot add stock.");
                     require(source.path("date").asText().equals(m.path("date").asText()),"Movement date does not match record.");
                     JsonNode line=findLine(source,id);
                     require(line!=null,"Movement product does not match record.");
@@ -101,8 +118,10 @@ final class WorkspaceValidator {
         for(Map.Entry<String,Long> e:balances.entrySet())
             require(productMap.containsKey(e.getKey())||e.getValue()==0,"A removed product must have zero stock.");
         for(JsonNode p:purchases)requireLinks(p,"purchase",linked);
+        for(JsonNode r:returnMap.values())if(r.path("restock").asBoolean())requireLinks(r,"return",linked);
     }
     static void validateTransition(JsonNode old,JsonNode next){
+        if(old.has("returns"))appendOnly(old.path("returns"),next.path("returns"),"Returns");
         // All prior sale receipts are preserved, including v1 receipts.
         appendOnly(old.path("sales"),next.path("sales"),"Sales");
         boolean v2=old.path("schemaVersion").asInt()>=2;
@@ -176,13 +195,22 @@ final class WorkspaceValidator {
             long qty=integer(x,"qty",1,MAX_QUANTITY);
             total+=price*qty;require(total<=MAX_SAFE,"Transaction total too large.");
         }
+        if(sale){
+            long discount=record.has("discount")?integer(record,"discount",0,total):0;
+            if(record.has("subtotal"))require(integer(record,"subtotal",0,MAX_SAFE)==total,"Invalid subtotal.");
+            if(record.has("payment"))require(Set.of("CASH","UPI","CARD","OTHER","UNSPECIFIED").contains(str(record,"payment",12)),"Invalid payment method.");
+            if(record.has("createdAt"))integer(record,"createdAt",0,MAX_SAFE);
+            total-=discount;
+        }
         require(total==integer(record,"total",0,MAX_SAFE),"Transaction total does not match line items.");
     }
     private static JsonNode array(JsonNode node,String key,int max){
         JsonNode a=node.path(key);require(a.isArray()&&a.size()<=max,"Invalid "+key+" (maximum "+max+").");return a;
     }
     private static void date(JsonNode node){
-        String s=str(node,"date",10);
+        validDate(str(node,"date",10));
+    }
+    private static void validDate(String s){
         require(s.matches("\\d{4}-\\d{2}-\\d{2}"),"Invalid date.");
         try{LocalDate.parse(s);}catch(Exception ex){throw new ApiException(400,"Invalid date.");}
     }

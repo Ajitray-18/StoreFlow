@@ -35,7 +35,7 @@ const assert=require("node:assert/strict");
  await page.getByRole("button",{name:"Record sale",exact:true}).click();
  await page.getByText("Sale saved and stock updated.").waitFor();
  await page.getByRole("button",{name:"Receipt"}).click();
- await page.getByText("StoreFlow · Sales receipt").waitFor();await page.locator("#cancelModal").click();
+ await page.getByText("My Store · Sales receipt").waitFor();await page.locator("#cancelModal").click();
  await page.reload();await page.getByRole("heading",{name:"Sales & billing"}).waitFor();
  await page.getByRole("button",{name:"Receipt"}).waitFor();
  console.log("PASS real server browser registration, OTP, inventory, barcode sale, receipt and reload");

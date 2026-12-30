@@ -98,5 +98,21 @@ class AuthService {
     String account(String header){
         List<String> rows=db.query("SELECT s.account_id FROM sf_sessions s JOIN sf_verified_accounts v ON v.account_id=s.account_id WHERE s.token_hash=? AND s.expires_at>?",(r,i)->r.getString(1),token(header),now());
         if(rows.isEmpty())throw new ApiException(401,"Session expired. Sign in again.");return rows.get(0);}
+    Map<String,Object> profile(String header){
+        String id=account(header);
+        return Map.of("email",db.queryForObject("SELECT email FROM sf_accounts WHERE account_id=?",String.class,id));
+    }
+    List<Map<String,Object>> sessions(String header){
+        String id=account(header),current=token(header);
+        return db.query("SELECT token_hash,expires_at FROM sf_sessions WHERE account_id=? AND expires_at>? ORDER BY expires_at DESC",
+            (r,i)->Map.<String,Object>of("id",Passwords.tokenHash("session-id:"+r.getString(1)),"current",r.getString(1).equals(current),"expiresAt",r.getLong(2)),id,now());
+    }
+    void revokeSession(String header,String sessionId){
+        String id=account(header),current=token(header);
+        for(String hash:db.query("SELECT token_hash FROM sf_sessions WHERE account_id=?",(r,i)->r.getString(1),id)){
+            if(Passwords.tokenHash("session-id:"+hash).equals(sessionId)&&!hash.equals(current))db.update("DELETE FROM sf_sessions WHERE account_id=? AND token_hash=?",id,hash);
+        }
+    }
+    void logoutAll(String header){db.update("DELETE FROM sf_sessions WHERE account_id=?",account(header));}
     void logout(String header){db.update("DELETE FROM sf_sessions WHERE token_hash=?",token(header));}
 }

@@ -60,3 +60,13 @@ CREATE TABLE IF NOT EXISTS sf_audit (
   created_at BIGINT NOT NULL,
   FOREIGN KEY(store_id) REFERENCES sf_stores(store_id)
 );
+-- Additive shift records, independent of account or stock history.
+CREATE TABLE IF NOT EXISTS sf_shifts (
+  shift_id VARCHAR(36) PRIMARY KEY,
+  store_id VARCHAR(36) NOT NULL,
+  account_id VARCHAR(36) NOT NULL,
+  started_at BIGINT NOT NULL,
+  ended_at BIGINT NOT NULL,
+  FOREIGN KEY(store_id) REFERENCES sf_stores(store_id),
+  FOREIGN KEY(account_id) REFERENCES sf_accounts(account_id)
+);

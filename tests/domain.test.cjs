@@ -106,3 +106,15 @@ test("CSV import supports quoted values, is atomic, and rejects duplicate SKU",(
  assert.throws(()=>d.importProducts(original,text+'Invalid,N-3,,Stationery,4.005,2,1,1',make),/CSV row/);
  assert.equal(original.products.length,0);
 });
+
+test("discount and payment are validated and preserve subtotal",()=>{
+ const d=require("../frontend/domain.js");const stock=d.upsertProduct(d.fresh(),{id:"discount-p",name:"Pen",sku:"DIS-1",category:"Stationery",price:1000,cost:400,stock:4,reorder:1,batch:"B-1",expiry:"2027-01-01"},null);
+ const args={id:"disc",customer:"Walk-in",date:"2026-12-30",items:[{productId:"discount-p",qty:2}],discount:500,payment:"UPI"};
+ const next=d.recordSale(stock,args);
+ assert.equal(next.sales[0].total,1500);assert.equal(next.sales[0].subtotal,2000);assert.equal(next.sales[0].payment,"UPI");assert.equal(d.profit(next.sales),700);
+ assert.throws(()=>d.recordSale(stock,{...args,discount:2001}));assert.throws(()=>d.recordSale(stock,{...args,payment:"invalid"}));
+ const returned=d.refundSale(next,{id:"r1",saleId:"disc",date:"2026-12-30",reason:"Customer return",restock:true});
+ assert.equal(returned.products[0].stock,4);assert.equal(returned.returns[0].total,1500);assert.equal(returned.movements[0].type,"return");assert.deepEqual(returned.sales,next.sales);
+ assert.throws(()=>d.refundSale(returned,{id:"r2",saleId:"disc",date:"2026-12-30",reason:"Duplicate",restock:true}));
+ const damaged=d.refundSale(next,{id:"r3",saleId:"disc",date:"2026-12-30",reason:"Damaged",restock:false});assert.equal(damaged.products[0].stock,2);
+});

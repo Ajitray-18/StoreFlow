@@ -14,7 +14,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --check frontend/script.js && node --check frontend/domain.js && node --check frontend/operations.js && node --check frontend/advanced.js && node --check frontend/sw.js && node --check frontend/api-config.js && node --check frontend/build-static.cjs
+      - run: node --check frontend/script.js && node --check frontend/domain.js && node --check frontend/operations.js && node --check frontend/advanced.js && node --check frontend/upgrade.js && node --check frontend/sw.js && node --check frontend/api-config.js && node --check frontend/build-static.cjs
       - run: node --test tests/domain.test.cjs tests/google-mail.test.cjs
       - run: mvn -B -f backend/pom.xml clean verify
       - run: npm install --no-audit --no-fund

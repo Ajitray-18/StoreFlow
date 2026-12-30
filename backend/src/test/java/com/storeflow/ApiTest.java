@@ -105,6 +105,37 @@ class ApiTest {
         operation(a,1,"sale","{\"id\":\"sale1\",\"customer\":\"Walk-in\",\"items\":[{\"productId\":\"p1\",\"qty\":2,\"price\":1}]}")
             .andExpect(status().isOk()).andExpect(jsonPath("$.state.products[0].stock").value(3)).andExpect(jsonPath("$.state.sales[0].total").value(2000));
     }
+    @Test void discountsFullReturnsAndSessions() throws Exception {
+        String a=register("upgrades@example.invalid");
+        save(a,0,initial()).andExpect(status().isOk());
+        operation(a,1,"sale","""
+            {"id":"discount1","customer":"Walk-in","discount":250,"payment":"UPI","items":[{"productId":"p1","qty":2}]}
+            """).andExpect(status().isOk()).andExpect(jsonPath("$.state.sales[0].subtotal").value(2000))
+            .andExpect(jsonPath("$.state.sales[0].total").value(1750)).andExpect(jsonPath("$.state.products[0].stock").value(3));
+        String payload="""
+            {"id":"return1","saleId":"discount1","reason":"Unopened goods","restock":true}
+            """;
+        operation(a,2,"return",payload).andExpect(status().isOk()).andExpect(jsonPath("$.state.products[0].stock").value(5))
+            .andExpect(jsonPath("$.state.returns[0].total").value(1750)).andExpect(jsonPath("$.state.sales[0].total").value(1750));
+        operation(a,3,"return",payload.replace("return1","return2")).andExpect(status().isBadRequest());
+        operation(a,2,"return",payload).andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(3));
+        String second=mvc.perform(post("/api/auth/login").contentType("application/json").content("""
+            {"email":"upgrades@example.invalid","password":"test-password-123"}
+            """)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String other="Bearer "+json.readTree(second).path("token").asText();
+        mvc.perform(get("/api/auth/sessions").header("Authorization",a)).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
+        mvc.perform(post("/api/auth/logout-all").header("Authorization",a)).andExpect(status().isOk());
+        mvc.perform(get("/api/workspace").header("Authorization",other)).andExpect(status().isUnauthorized());
+    }
+    @Test void employeeShiftStartEnd() throws Exception {
+        String a=register("shift@example.invalid");
+        mvc.perform(post("/api/stores/shifts").header("Authorization",a).contentType("application/json").content("{\"action\":\"start\"}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.active").value(true));
+        mvc.perform(post("/api/stores/shifts").header("Authorization",a).contentType("application/json").content("{\"action\":\"start\"}"))
+            .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/stores/shifts").header("Authorization",a).contentType("application/json").content("{\"action\":\"end\"}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.active").value(false));
+    }
     @Test void healthAndFrontendAvailable() throws Exception {
         mvc.perform(get("/api/health")).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ok"));
         mvc.perform(get("/index.html")).andExpect(status().isOk());mvc.perform(get("/operations.js")).andExpect(status().isOk());mvc.perform(get("/advanced.js")).andExpect(status().isOk());
