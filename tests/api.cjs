@@ -1,0 +1,75 @@
+/* Runs against a LOCAL StoreFlow with local development OTPs, never a real production service. */
+const assert=require("node:assert/strict");
+const d=require("../frontend/domain.js");
+const base=process.env.API_TEST_URL||"http://127.0.0.1:18766";
+if(!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(base))throw Error("API tests must target a local development server.");
+const pass="TestPassword-123!";
+async function req(path,{method="GET",token,store,body,expected=200}={}){
+ const r=await fetch(base+"/api"+path,{method,headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{}),...(store?{"X-Store-Id":store}:{})},...(body?{body:JSON.stringify(body)}:{})});
+ const result=await r.json();assert.equal(r.status,expected,path+" "+JSON.stringify(result));return result;
+}
+async function account(email){
+ const reg=await req("/auth/register",{method:"POST",body:{email,password:pass},expected:201});
+ assert(reg.developmentCode,"Local test code expected");
+ const pending=await req("/auth/login",{method:"POST",body:{email,password:pass}});assert.equal(pending.requiresVerification,true);
+ await req("/auth/verify",{method:"POST",body:{email,code:reg.developmentCode==="000000"?"000001":"000000"},expected:400});
+ const verify=await req("/auth/verify",{method:"POST",body:{email,code:reg.developmentCode}});assert(verify.token);
+ return {email,token:verify.token};
+}
+(async()=>{
+ assert.equal((await req("/health")).status,"ok");
+ await req("/workspace",{expected:401});
+ const suffix=Date.now(),owner=await account("owner-"+suffix+"@example.invalid"),cashier=await account("cashier-"+suffix+"@example.invalid"),manager=await account("manager-"+suffix+"@example.invalid");
+ console.log("PASS registration, pending login, wrong OTP rejection, verification");
+ const extra=await req("/stores",{method:"POST",token:owner.token,body:{name:"Test branch"}}),store=extra.id;
+ let snapshot=await req("/workspace",{token:owner.token,store});
+ assert.equal(snapshot.store.role,"OWNER");
+ let state=d.upsertProduct(snapshot.state,{id:"p1",name:"Notebook",sku:"NB1",barcode:"8901234567890",category:"Stationery",price:10000,cost:6000,stock:12,reorder:5});
+ state=d.upsertSupplier(state,{id:"s1",name:"Supplier",contact:"",email:"",phone:"",address:"",active:true});
+ state=d.upsertCustomer(state,{id:"c1",name:"Customer",phone:"",email:"",notes:"",active:true});
+ state=d.recordExpense(state,{id:"e1",date:"2026-12-30",description:"Utilities",category:"Utilities",amount:10000});
+ snapshot=await req("/workspace",{method:"PUT",token:owner.token,store,body:{revision:snapshot.revision,state}});
+ assert.equal(snapshot.state.products[0].stock,12);
+ assert.equal((await req("/workspace",{token:owner.token})).state.products.length,0);
+ await req("/workspace",{token:cashier.token,store,expected:403});
+ console.log("PASS independent stores, inventory, supplier, customer, expenses, access isolation");
+ const purchase={revision:snapshot.revision,action:"purchase",payload:{id:"buy1",supplierId:"s1",reference:"INV-A",items:[{productId:"p1",qty:8,cost:8000}]}};
+ snapshot=await req("/workspace/operation",{method:"POST",token:owner.token,store,body:purchase});
+ assert.equal(snapshot.state.products[0].stock,20);assert.equal(snapshot.state.products[0].cost,6800);assert.equal(snapshot.state.purchases[0].total,64000);
+ await req("/workspace/operation",{method:"POST",token:owner.token,store,body:{...purchase,revision:snapshot.revision,payload:{...purchase.payload,id:"buy2"}},expected:400});
+ const sale={revision:snapshot.revision,action:"sale",payload:{id:"sale1",customer:"Walk-in",customerId:"c1",items:[{productId:"p1",qty:3,price:1,cost:0}]}};
+ snapshot=await req("/workspace/operation",{method:"POST",token:owner.token,store,body:sale});
+ assert.equal(snapshot.state.sales[0].total,30000);assert.equal(snapshot.state.sales[0].items[0].cost,6800);assert.equal(snapshot.state.products[0].stock,17);
+ const repeated=await req("/workspace/operation",{method:"POST",token:owner.token,store,body:sale});
+ assert.equal(repeated.revision,snapshot.revision);assert.equal(repeated.state.sales.length,1);
+ await req("/workspace/operation",{method:"POST",token:owner.token,store,body:{revision:snapshot.revision,action:"sale",payload:{id:"oversell",customer:"Walk-in",items:[{productId:"p1",qty:99}]}},expected:400});
+ await req("/workspace",{method:"PUT",token:owner.token,store,body:{revision:0,state:snapshot.state},expected:409});
+ const changed=structuredClone(snapshot.state);changed.sales[0].customer="Changed";
+ await req("/workspace",{method:"PUT",token:owner.token,store,body:{revision:snapshot.revision,state:changed},expected:400});
+ console.log("PASS server-priced sales, weighted cost purchases, duplicate/oversell rejection, idempotence, history and concurrency");
+ for(const [a,role] of [[cashier,"CASHIER"],[manager,"MANAGER"]])await req("/stores/members",{method:"POST",token:owner.token,store,body:{email:a.email,role}});
+ let cash=await req("/workspace",{token:cashier.token,store});assert.equal(cash.store.role,"CASHIER");assert.equal(cash.state.products[0].cost,0);assert.equal(cash.state.sales.length,0);assert.equal(cash.state.customers.length,0);
+ await req("/workspace",{method:"PUT",token:cashier.token,store,body:{revision:cash.revision,state:cash.state},expected:403});
+ await req("/workspace/operation",{method:"POST",token:cashier.token,store,body:{revision:cash.revision,action:"purchase",payload:purchase.payload},expected:403});
+ cash=await req("/workspace/operation",{method:"POST",token:cashier.token,store,body:{revision:cash.revision,action:"sale",payload:{id:"cash1",customer:"Walk-in",items:[{productId:"p1",qty:1}]}}});
+ assert.equal(cash.state.sales.length,1);assert.equal(cash.state.sales[0].items[0].cost,0);assert.equal(cash.state.products[0].stock,16);
+ await req("/stores/members",{token:manager.token,store,expected:403});
+ const m=await req("/workspace",{token:manager.token,store});assert.equal(m.store.role,"MANAGER");assert.equal(m.state.sales.length,2);
+ const team=await req("/stores/members",{token:owner.token,store});const c=team.find(x=>x.email===cashier.email);
+ await req("/stores/members/"+c.id,{method:"DELETE",token:owner.token,store});
+ await req("/workspace",{token:cashier.token,store,expected:403});
+ assert((await req("/stores/audit",{token:owner.token,store})).length>=6);
+ console.log("PASS role enforcement, cashier data redaction, staff revocation and audit history");
+ const backup=(await req("/workspace",{token:owner.token,store})).state;
+ const restored=await req("/stores",{method:"POST",token:owner.token,body:{name:"Backup branch"}});
+ const result=await req("/workspace/restore",{method:"POST",token:owner.token,store:restored.id,body:{revision:0,state:backup}});
+ assert.equal(result.state.products[0].stock,16);
+ await req("/workspace/restore",{method:"POST",token:owner.token,store:restored.id,body:{revision:result.revision,state:backup},expected:400});
+ console.log("PASS backup restore into empty store and overwrite protection");
+ const reset=await req("/auth/forgot",{method:"POST",body:{email:owner.email}});
+ await req("/auth/reset",{method:"POST",body:{email:owner.email,code:reset.developmentCode,password:"NewPassword-123!"}});
+ await req("/workspace",{token:owner.token,expected:401});
+ await req("/auth/login",{method:"POST",body:{email:owner.email,password:pass},expected:401});
+ assert((await req("/auth/login",{method:"POST",body:{email:owner.email,password:"NewPassword-123!"}})).token);
+ console.log("PASS password recovery and old-session invalidation");
+})().catch(e=>{console.error(e);process.exit(1)});

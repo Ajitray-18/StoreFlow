@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#202037"><title>StoreFlow | Retail workspace</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css"><script src="domain.js" defer></script><script src="operations.js" defer></script><script src="vendor/zxing-browser.min.js" defer></script><script src="advanced.js" defer></script><script src="script.js" defer></script>
+</head>
+<body>
+<aside class="sidebar" id="sidebar">
+  <a class="brand" href="#dashboard"><span class="brandmark">S</span><strong>StoreFlow</strong></a>
+  <div class="store"><span class="store-icon">▦</span><div><strong id="storeLabel">My Store</strong><small id="storeRole">Retail workspace</small></div></div>
+  <select id="storeSelect" aria-label="Switch store" hidden></select>
+  <nav aria-label="Main navigation">
+    <p class="nav-label">WORKSPACE</p>
+    <a href="#dashboard" data-page="dashboard"><span aria-hidden="true">▦</span>Overview</a>
+    <a href="#inventory" data-page="inventory"><span aria-hidden="true">▤</span>Inventory</a>
+    <a href="#sales" data-page="sales"><span aria-hidden="true">▧</span>Sales & billing</a>
+    <a href="#purchases" data-page="purchases"><span aria-hidden="true">▤</span>Purchases</a>
+    <a href="#suppliers" data-page="suppliers"><span aria-hidden="true">▧</span>Suppliers</a>
+    <a href="#ledger" data-page="ledger"><span aria-hidden="true">≡</span>Stock history</a>
+    <a href="#customers" data-page="customers"><span aria-hidden="true">●</span>Customers</a>
+    <a href="#expenses" data-page="expenses"><span aria-hidden="true">₹</span>Expenses</a>
+    <a href="#reports" data-page="reports"><span aria-hidden="true">▥</span>Reports</a>
+    <p class="nav-label">PREFERENCES</p>
+    <a href="#settings" data-page="settings"><span aria-hidden="true">⚙</span>Settings</a>
+  </nav>
+  <div class="sidebar-footer"><span class="status-dot"></span> Local workspace <small>Data saved on this device</small></div>
+</aside>
+<div id="overlay" class="overlay"></div>
+<main>
+<header class="topbar">
+<div class="header-left"><button id="menu" class="icon-button mobile-menu" aria-label="Open navigation" aria-expanded="false">☰</button><span class="breadcrumb">Workspace <span> / </span> <b id="breadcrumb">Overview</b></span></div>
+<div class="header-actions"><span class="date" id="today"></span><button class="icon-button" id="theme" aria-label="Toggle theme">☾</button><span class="avatar" aria-label="Local store profile">SF</span></div>
+</header>
+<div class="content" id="app"><p class="muted" role="status">Loading StoreFlow…</p></div>
+</main>
+<dialog id="modal"><form id="modalForm"><div class="modal-head"><h2 id="modalTitle"></h2><button class="icon-button" type="button" id="closeModal" aria-label="Close dialog">×</button></div><div id="modalBody"></div><p id="formError" class="error" role="alert"></p><div class="modal-actions"><button class="btn secondary" id="cancelModal" type="button">Cancel</button><button class="btn primary" id="modalSubmit" type="submit">Save</button></div></form></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
