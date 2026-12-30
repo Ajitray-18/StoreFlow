@@ -15,3 +15,24 @@ html[data-theme=dark]{color-scheme:dark;--bg:#131522;--surface:#1d2132;--text:#e
 #scanPreview video{width:100%;max-height:220px;background:#171725;border-radius:8px;object-fit:contain}
 .auth-card{max-width:440px;margin:6vh auto}.auth-description{margin:10px 0 22px}.auth-links{display:flex;gap:12px;margin-top:14px;flex-wrap:wrap}
 .sidebar #storeLabel{overflow-wrap:anywhere}.card.table-card,.card:has(.table-wrap){overflow:hidden}
+
+/* Branded cloud connection state and distinct authentication views. */
+body:has(.sidebar[hidden]) main{margin-left:0}
+.auth-card{max-width:450px;margin:5vh auto;padding:30px;box-shadow:0 14px 48px #15112a10}
+.auth-brand{display:flex;align-items:center;gap:11px;margin-bottom:24px;font-size:20px;letter-spacing:-.6px}
+.auth-brand .brandmark,.loading-card .brandmark{background:#6854d9;width:39px;height:39px;border-radius:12px}
+.auth-card h1{font-size:27px;line-height:1.25;letter-spacing:-.9px}
+.auth-description{margin:9px 0 18px}
+.auth-connection{display:flex;align-items:center;gap:8px;padding:9px 11px;border-radius:9px;font-size:12px;background:var(--bg);color:var(--muted);margin:0 0 20px;min-height:38px}
+.auth-connection[data-state="ready"]{color:var(--green);background:var(--green-bg)}
+.auth-connection[data-state="unavailable"]{color:var(--red);background:var(--red-bg);flex-wrap:wrap}
+.connection-spinner{display:inline-block;width:14px;height:14px;flex:none;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:storeflow-spin .85s linear infinite;vertical-align:middle}
+@keyframes storeflow-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.connection-spinner{animation:none}}
+.auth-submit{width:100%;margin-top:8px;min-height:43px}
+.auth-switch{border-top:1px solid var(--line);padding-top:18px;margin-top:20px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.auth-switch span,.password-hint{font-size:12px;color:var(--muted)}
+.auth-switch .btn{color:var(--accent)}
+.auth-card .error:not(:empty){margin:8px 0}
+.loading-card{display:grid;gap:12px;justify-items:start}
+@media(max-width:520px){.auth-card{padding:22px;margin:4vh auto}.auth-card h1{font-size:24px}.auth-brand{margin-bottom:20px}}

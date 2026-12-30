@@ -14,7 +14,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties={"spring.datasource.url=jdbc:h2:mem:storeflowtest;MODE=MySQL;DB_CLOSE_DELAY=-1"})
+@SpringBootTest(properties={"spring.datasource.url=jdbc:h2:mem:storeflowtest;MODE=MySQL;DB_CLOSE_DELAY=-1","storeflow.frontend.origin=https://storeflow-ui.example.invalid"})
 @AutoConfigureMockMvc
 class ApiTest {
     @Autowired MockMvc mvc;
@@ -44,6 +44,19 @@ class ApiTest {
     private ResultActions operation(String token,long revision,String action,String payload)throws Exception{
         return mvc.perform(post("/api/workspace/operation").header("Authorization",token).contentType("application/json")
         .content("{\"revision\":"+revision+",\"action\":\""+action+"\",\"payload\":"+payload+"}"));
+    }
+    @Test void corsAllowsOnlyConfiguredFrontend() throws Exception {
+        mvc.perform(options("/api/workspace").header("Origin","https://storeflow-ui.example.invalid")
+                .header("Access-Control-Request-Method","PUT")
+                .header("Access-Control-Request-Headers","authorization,content-type,x-store-id"))
+            .andExpect(status().isOk()).andExpect(header().string("Access-Control-Allow-Origin","https://storeflow-ui.example.invalid"));
+        mvc.perform(get("/api/health").header("Origin","https://storeflow-ui.example.invalid"))
+            .andExpect(status().isOk()).andExpect(header().string("Access-Control-Allow-Origin","https://storeflow-ui.example.invalid"));
+        mvc.perform(options("/api/workspace").header("Origin","https://untrusted.example.invalid")
+                .header("Access-Control-Request-Method","PUT"))
+            .andExpect(status().isForbidden());
+        mvc.perform(get("/api/workspace").header("Origin","https://storeflow-ui.example.invalid"))
+            .andExpect(status().isUnauthorized());
     }
     @Test void accountsAreIsolatedAndRevisionPreventsLostUpdates() throws Exception {
         String a=register("a@example.invalid"), b=register("b@example.invalid");

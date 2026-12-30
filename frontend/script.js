@@ -20,9 +20,29 @@ const pages={dashboard:"Overview",inventory:"Inventory",sales:"Sales & billing",
 const readLocal=()=>{try{const raw=JSON.parse(localStorage.getItem(key));return raw&&Array.isArray(raw.products)&&Array.isArray(raw.sales)?StoreFlowDomain.upgrade(raw,isoDay()):demo()}catch{return demo()}};
 function toast(msg){$("toast").textContent=msg;$("toast").classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("toast").classList.remove("show"),3500)}
 function theme(value){document.documentElement.dataset.theme=value;localStorage.setItem("storeflow-theme",value);$("theme").textContent=value==="dark"?"☼":"☾";$("theme").setAttribute("aria-label",value==="dark"?"Switch to light theme":"Switch to dark theme")}
+const API_ORIGIN=window.STOREFLOW_API_ORIGIN||"";
+const apiUrl=path=>API_ORIGIN+"/api"+path;
+let backendState="connecting",lastBackendContact=0,connectionPromise=null;
+function connectionState(next){backendState=next;const el=$("authConnection");if(!el)return;
+ el.dataset.state=next;el.replaceChildren();if(next==="connecting"){const spinner=document.createElement("span");spinner.className="connection-spinner";spinner.setAttribute("aria-hidden","true");el.append(spinner," Connecting to your workspace…")}
+ else if(next==="ready")el.textContent="Connected securely";else{el.textContent="Couldn't connect to the store service. ";const retry=document.createElement("button");retry.type="button";retry.className="text-button";retry.textContent="Try again";retry.onclick=()=>ensureBackend().catch(()=>{});el.append(retry)}}
+async function checkHealth(){const res=await fetch(apiUrl("/health"),{cache:"no-store",credentials:"omit",signal:AbortSignal.timeout(18000)});if(res.ok&&(await res.json().catch(()=>null))?.status==="ok"){lastBackendContact=Date.now();return true}return false}
+function ensureBackend(){
+ if(backendState==="ready"&&Date.now()-lastBackendContact<9*60*1000)return Promise.resolve();
+ if(connectionPromise)return connectionPromise;
+ connectionState("connecting");
+ connectionPromise=(async()=>{const deadline=Date.now()+125000;
+  do{try{if(await checkHealth()){connectionState("ready");return}}catch{}if(Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,3500))}while(Date.now()<deadline);
+  connectionState("unavailable");throw Error("Store service is taking longer than expected. Please try again.");
+ })().finally(()=>{connectionPromise=null});return connectionPromise;
+}
 async function api(path,opts={}){
- const r=await fetch("/api"+path,{signal:AbortSignal.timeout(60000),...opts,headers:{"Content-Type":"application/json",...(token?{"Authorization":"Bearer "+token}:{}),...(storeId?{"X-Store-Id":storeId}:{}),...opts.headers}});
- const body=await r.json().catch(()=>({error:"Unexpected server response."}));if(!r.ok){const e=new Error(body.error||"Request failed.");e.status=r.status;throw e}return body;
+ await ensureBackend();
+ let r;try{r=await fetch(apiUrl(path),{signal:AbortSignal.timeout(60000),credentials:"omit",...opts,headers:{"Content-Type":"application/json",...(token?{"Authorization":"Bearer "+token}:{}),...(storeId?{"X-Store-Id":storeId}:{}),...opts.headers}})}
+ catch{lastBackendContact=0;connectionState("unavailable");throw Error("Connection interrupted. Check the server and try again.")}
+ const body=await r.json().catch(()=>null);
+ if(body===null){lastBackendContact=0;connectionState("unavailable");throw Error("The store service is not ready yet. Please try again.")}
+ lastBackendContact=Date.now();if(!r.ok){const e=new Error(body.error||"Request failed.");e.status=r.status;throw e}return body;
 }
 async function persist(next){
  if(busy)throw Error("Another change is being saved. Please wait.");
@@ -92,22 +112,29 @@ function confirmAction(title,message,handler){openForm(title,'<p>'+esc(message)+
 async function doAction(e){const el=e.target.closest("[data-action]");if(!el)return;const {action,id}=el.dataset;try{if(action==="retry")location.reload();else if(pages[action])location.hash=action;else if(action==="add")productForm();else if(action==="edit"){const p=state.products.find(x=>x.id===id);if(p)productForm(p)}else if(action==="delete"){const p=state.products.find(x=>x.id===id);if(p)confirmAction("Delete product","Delete "+p.name+"? Stock must be zero. Historical receipts will be preserved.",async()=>{const next=StoreFlowDomain.deleteProduct(state,id);await commit(next,"Product deleted")})}else if(action==="sale")saleForm();else if(action==="resume-sale")saleForm(true);else if(action==="receipt")receipt(id);else if(action==="theme")theme(document.documentElement.dataset.theme==="dark"?"light":"dark");else if(action==="clear-demo")confirmAction("Clear local store","This removes all local products, sales, suppliers, purchases and stock history. Export a backup first if needed.",()=>commit(fresh(),"Store cleared"));else if(action==="backup")download("storeflow-backup-"+isoDay()+".json",JSON.stringify(state,null,2),"application/json");else if(action==="export-products")download("storeflow-products.csv",csv([["Name","SKU","Barcode","Category","Price INR","Cost INR","Stock","Reorder"],...state.products.map(p=>[p.name,p.sku,p.barcode||"",p.category,p.price/100,p.cost/100,p.stock,p.reorder])]),"text/csv;charset=utf-8");else if(action==="export-sales")download("storeflow-sales.csv",csv([["Invoice","Date","Customer","Units","Total INR"],...state.sales.map(s=>[s.id,s.date,s.customer,s.items.reduce((n,x)=>n+x.qty,0),s.total/100])]),"text/csv;charset=utf-8");else if(action==="logout"){await api("/auth/logout",{method:"POST"});token="";sessionStorage.removeItem("storeflow-session");state=fresh();currentStore=null;storeId="";sessionStorage.removeItem("storeflow-store");authScreen()}else if(["add-supplier","edit-supplier","toggle-supplier","new-purchase","purchase-detail","export-suppliers","export-purchases","export-ledger"].includes(action))await operationsAction(action,id);else await advancedAction(action,id)}catch(err){toast(err.message)}}
 function authScreen(mode="login",email="",developmentCode=""){
  $("sidebar").hidden=true;document.querySelector("main").style.marginLeft="0";$("storeSelect").hidden=true;
- const verify=mode==="verify",reset=mode==="reset",forgot=mode==="forgot";
- const title=verify?"Verify your email":reset?"Reset password":forgot?"Recover account":"Sign in to StoreFlow";
- const fields=field("Email","email",email,"email",'maxlength="254" autocomplete="email"')+(verify||reset?field("Verification code","code",developmentCode,"text",'inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"'):"")+(verify||forgot?"":field(reset?"New password":"Password","password","","password",'minlength="12" maxlength="72" autocomplete="'+(reset?"new-password":"current-password")+'"'));
- const actions=verify?'<button class="btn primary" type="submit" value="verify">Verify email</button>':reset?'<button class="btn primary" type="submit" value="reset">Reset password</button>':forgot?'<button class="btn primary" type="submit" value="forgot">Send recovery code</button>':'<button class="btn primary" type="submit" value="login">Sign in</button><button class="btn secondary" type="submit" value="register">Create account</button>';
- $("app").innerHTML='<section class="card panel auth-card"><h1>'+title+'</h1><p class="muted auth-description">'+(verify?"Enter the six-digit email code.":reset?"Enter the code and choose a new password.":forgot?"Request a code for your verified account.":"Manage your private store workspace.")+'</p>'+(developmentCode?'<p class="demo-note">Local development code: '+esc(developmentCode)+' (never shown in production)</p>':"")+'<form id="authForm">'+fields+'<p id="authError" class="error" role="alert"></p><div class="button-group">'+actions+'</div></form><div class="auth-links">'+(verify?'<button id="resendCode" class="text-button">Resend verification code</button>':'')+(mode==="login"?'<button id="forgotLink" class="text-button">Forgot password?</button><button id="verifyLink" class="text-button">Verify account</button>':'<button id="backLogin" class="text-button">Back to sign in</button>')+'</div></section>';
- $("authForm").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),action=e.submitter?.value||mode,buttons=[...e.target.querySelectorAll("button")];buttons.forEach(b=>b.disabled=true);
+ const register=mode==="register",verify=mode==="verify",reset=mode==="reset",forgot=mode==="forgot";
+ const title=register?"Create your StoreFlow account":verify?"Verify your email":reset?"Reset password":forgot?"Recover account":"Sign in to StoreFlow";
+ const description=register?"Create a secure account to manage your store.":verify?"Enter the six-digit email code.":reset?"Enter the code and choose a new password.":forgot?"Request a code for your verified account.":"Manage your private store workspace.";
+ const fields=field("Email","email",email,"email",'maxlength="254" autocomplete="email"')+(verify||reset?field("Verification code","code",developmentCode,"text",'inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"'):"")+(verify||forgot?"":field(reset?"New password":"Password","password","","password",'minlength="12" maxlength="72" autocomplete="'+(register||reset?"new-password":"current-password")+'"'))+(register?field("Confirm password","confirmPassword","","password",'minlength="12" maxlength="72" autocomplete="new-password"')+'<p class="password-hint muted">Use at least 12 characters. A verification code will be sent to your email.</p>':"");
+ const actionText=register?"Create account":verify?"Verify email":reset?"Reset password":forgot?"Send recovery code":"Sign in";
+ const links=verify?'<button id="resendCode" class="text-button">Resend verification code</button>':mode==="login"?'<button id="forgotLink" class="text-button">Forgot password?</button><button id="verifyLink" class="text-button">Verify account</button>':'';
+ $("app").innerHTML='<section class="card panel auth-card"><div class="auth-brand"><span class="brandmark">S</span><strong>StoreFlow</strong></div><h1>'+title+'</h1><p class="muted auth-description">'+description+'</p><div id="authConnection" class="auth-connection" role="status" aria-live="polite"></div>'+(developmentCode?'<p class="demo-note">Local development code: '+esc(developmentCode)+' (never shown in production)</p>':"")+'<form id="authForm">'+fields+'<p id="authError" class="error" role="alert"></p><button class="btn primary auth-submit" type="submit">'+actionText+'</button></form><div class="auth-links">'+links+'</div><div class="auth-switch">'+(mode==="login"?'<span>New to StoreFlow?</span><button id="registerLink" type="button" class="btn secondary">Create account</button>':'<span>Already have an account?</span><button id="backLogin" type="button" class="btn secondary">Back to sign in</button>')+'</div></section>';
+ connectionState(backendState);
+ $("authForm").onsubmit=async e=>{e.preventDefault();const form=e.target,f=new FormData(form),button=form.querySelector("button[type=submit]");$("authError").textContent="";
+ if(register&&f.get("password")!==f.get("confirmPassword")){$("authError").textContent="Passwords do not match.";return}
+ f.delete("confirmPassword");button.disabled=true;button.textContent=register?"Creating account…":verify?"Verifying…":forgot?"Sending code…":reset?"Resetting password…":"Signing in…";
+ const links=[...$("app").querySelectorAll(".auth-switch button,.auth-links button")];links.forEach(b=>b.disabled=true);
  try{
- const r=await api("/auth/"+action,{method:"POST",body:JSON.stringify(Object.fromEntries(f))});
- if(action==="forgot"){authScreen("reset",f.get("email"),r.developmentCode||"");toast("If eligible, a recovery code was sent.")}
- else if(action==="reset"){authScreen("login",f.get("email"));toast("Password reset. Sign in with the new password.")}
- else if(r.requiresVerification){authScreen("verify",f.get("email"),r.developmentCode||"");}
+ const r=await api("/auth/"+mode,{method:"POST",body:JSON.stringify(Object.fromEntries(f))});
+ if(mode==="forgot"){authScreen("reset",f.get("email"),r.developmentCode||"");toast("If eligible, a recovery code was sent.")}
+ else if(mode==="reset"){authScreen("login",f.get("email"));toast("Password reset. Sign in with the new password.")}
+ else if(r.requiresVerification){authScreen("verify",f.get("email"),r.developmentCode||"")}
  else if(r.token){token=r.token;storeId="";sessionStorage.setItem("storeflow-session",token);await loadAccount();route()}
- }catch(err){if($("authError"))$("authError").textContent=err.message}finally{buttons.forEach(b=>b.disabled=false)}};
+ }catch(err){if($("authForm")===form)$("authError").textContent=err.message}finally{button.disabled=false;button.textContent=actionText;links.forEach(b=>b.disabled=false)}};
+ if($("registerLink"))$("registerLink").onclick=()=>authScreen("register",$("f-email").value);
  if($("forgotLink"))$("forgotLink").onclick=()=>authScreen("forgot",$("f-email").value);
  if($("verifyLink"))$("verifyLink").onclick=()=>authScreen("verify",$("f-email").value);
- if($("backLogin"))$("backLogin").onclick=()=>authScreen("login");
+ if($("backLogin"))$("backLogin").onclick=()=>authScreen("login",$("f-email").value);
  if($("resendCode"))$("resendCode").onclick=async()=>{try{const e=$("f-email").value;const r=await api("/auth/resend",{method:"POST",body:JSON.stringify({email:e})});authScreen("verify",e,r.developmentCode||"");toast("If eligible, a verification code was sent.")}catch(err){$("authError").textContent=err.message}};
 }
 async function loadAccount(){
@@ -118,6 +145,7 @@ async function loadAccount(){
 }
 
 async function init(){
+ if(window.top!==window.self){document.body.replaceChildren(document.createTextNode("Open StoreFlow in its own browser tab."));return}
  theme(localStorage.getItem("storeflow-theme")||"light");$("today").textContent=new Date().toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short"});
  $("theme").onclick=()=>theme(document.documentElement.dataset.theme==="dark"?"light":"dark");
  $("menu").onclick=()=>{$("sidebar").classList.toggle("open");$("overlay").classList.toggle("show");$("menu").setAttribute("aria-expanded",String($("sidebar").classList.contains("open")))};
@@ -128,7 +156,18 @@ async function init(){
  $("storeSelect").onchange=async e=>{const previous=storeId;storeId=e.target.value;try{await loadAccount();route();toast("Store switched")}catch(err){storeId=previous;updateStoreSelector();toast(err.message)}};
  $("modal").addEventListener("close",stopScanner);
  if("serviceWorker" in navigator&&location.protocol!=="file:")navigator.serviceWorker.register("sw.js").catch(()=>{});
- let staticPreview=location.protocol==="file:";try{const r=await fetch("/api/health",{cache:"no-store",signal:AbortSignal.timeout(45000)});if(r.ok&&(await r.json()).status==="ok")server=true;else if(r.status===404)staticPreview=true}catch{}
- if(server){token=sessionStorage.getItem("storeflow-session")||"";storeId=sessionStorage.getItem("storeflow-store")||"";if(token){try{await loadAccount();route();return}catch{token="";sessionStorage.removeItem("storeflow-session")}}authScreen()}else if(staticPreview&&["localhost","127.0.0.1",""].includes(location.hostname)){state=readLocal();route()}else{$("app").innerHTML='<section class="card panel"><h2>Store service unavailable</h2><p class="muted">The backend is not responding. Please reload when it is available.</p><button class="btn secondary" data-action="retry">Retry</button></section>'}
+ // A static production frontend never falls back to a local/demo store.
+ if(!API_ORIGIN&&["localhost","127.0.0.1",""].includes(location.hostname)){
+  let localPreview=location.protocol==="file:";
+  if(!localPreview){try{const r=await fetch(apiUrl("/health"),{cache:"no-store",signal:AbortSignal.timeout(10000)});if(r.status===404)localPreview=true;else if(r.ok&&(await r.json()).status==="ok"){lastBackendContact=Date.now();backendState="ready"}}catch{}}
+  if(localPreview){$("sidebar").hidden=false;state=readLocal();route();return}
+ }
+ server=true;token=sessionStorage.getItem("storeflow-session")||"";storeId=sessionStorage.getItem("storeflow-store")||"";
+ if(token){
+  try{await ensureBackend();await loadAccount();route();return}
+  catch(err){if(err.status===401){token="";sessionStorage.removeItem("storeflow-session")}else{$("app").innerHTML='<section class="card panel auth-card loading-card"><span class="brandmark">S</span><h1>Unable to connect</h1><p class="muted">Your session is preserved. Try connecting again.</p><button class="btn primary" data-action="retry">Retry connection</button></section>';return}}
+ }
+ authScreen();ensureBackend().catch(()=>{});
+
 }
 init().catch(()=>{$("app").textContent="Unable to start StoreFlow. Reload to try again."});

@@ -14,7 +14,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --check frontend/script.js && node --check frontend/domain.js && node --check frontend/operations.js && node --check frontend/advanced.js && node --check frontend/sw.js
+      - run: node --check frontend/script.js && node --check frontend/domain.js && node --check frontend/operations.js && node --check frontend/advanced.js && node --check frontend/sw.js && node --check frontend/api-config.js && node --check frontend/build-static.cjs
       - run: node --test tests/domain.test.cjs tests/google-mail.test.cjs
       - run: mvn -B -f backend/pom.xml clean verify
       - run: npm install --no-audit --no-fund
@@ -30,6 +30,17 @@ jobs:
           done
           curl -fsS http://127.0.0.1:8765/ >/dev/null
           node tests/frontend.cjs
+      - name: Static frontend loading and registration tests
+        run: |
+          STOREFLOW_API_ORIGIN=http://127.0.0.1:18766 node frontend/build-static.cjs
+          python3 -m http.server 8767 --bind 127.0.0.1 --directory frontend/dist >/tmp/storeflow-static.log 2>&1 &
+          STATIC_PID=$!
+          trap 'kill "$STATIC_PID" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 15); do
+            if curl -fsS http://127.0.0.1:8767/ >/dev/null; then break; fi
+            sleep 1
+          done
+          node tests/static-browser.cjs
       - name: Real backend and authenticated browser tests
         run: |
           java -jar backend/target/storeflow-1.0.0.jar --server.port=18766 --spring.datasource.url='jdbc:h2:mem:ci;MODE=MySQL;DB_CLOSE_DELAY=-1' >/tmp/storeflow-server.log 2>&1 &

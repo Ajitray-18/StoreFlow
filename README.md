@@ -95,7 +95,9 @@ The production profile binds on 0.0.0.0, requires real email configuration and r
 
 The database schema is created on startup using `CREATE TABLE IF NOT EXISTS`. Use a fresh, project-specific database. Actual compatibility with the chosen remote database, email sender verification, free quotas and deployment health must be tested when the new accounts are available.
 
-Render's free service can sleep/cold-start; expect startup delays and observe free quotas. No always-on workaround, paid service, automatic payment handling, or guaranteed 24/7 production availability is included.
+Render's free API service can sleep/cold-start. Use a separate free static site as the public entry point so StoreFlow's own sign-in or registration view loads immediately and displays connection progress while the backend wakes. This does not keep the API awake or remove its startup delay. Existing direct API-host URLs can still display Render's wake-up page. Static sites use included build and bandwidth quotas; do not enable paid upgrades or automatic overage billing.
+
+**Static frontend deployment:** create a Render Static Site from the same repository, root directory `frontend`, build command `node build-static.cjs`, publish directory `dist`, environment `STOREFLOW_API_ORIGIN` = the API's public HTTPS origin. On the API service add `FRONTEND_ORIGIN` = the actual static site's public HTTPS origin, then redeploy. CORS accepts only that origin without cookies; bearer-token authentication and OTP checks remain enforced. The static build includes only public assets and a public API URL, never database or email secrets. Share the static site URL with visitors.
 
 ## Tests
 

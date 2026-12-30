@@ -13,7 +13,7 @@
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency>
   </dependencies>
   <build>
-    <resources><resource><directory>src/main/resources</directory></resource><resource><directory>../frontend</directory><targetPath>static</targetPath></resource><resource><directory>../licenses</directory><targetPath>META-INF/storeflow-licenses</targetPath></resource></resources>
+    <resources><resource><directory>src/main/resources</directory></resource><resource><directory>../frontend</directory><targetPath>static</targetPath><excludes><exclude>dist/**</exclude><exclude>build-static.cjs</exclude></excludes></resource><resource><directory>../licenses</directory><targetPath>META-INF/storeflow-licenses</targetPath></resource></resources>
     <plugins><plugin><groupId>org.springframework.boot</groupId><artifactId>spring-boot-maven-plugin</artifactId></plugin></plugins>
   </build>
 </project>
