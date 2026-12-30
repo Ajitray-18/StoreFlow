@@ -1,5 +1,7 @@
 # StoreFlow 2.0 — workspace usability update
 
+**Live demo:** [StoreFlow on Vercel](https://storeflow-vert.vercel.app)
+
 An independent, full-stack retail management portfolio project. Its architecture follows the Java + JavaScript + SQL workflow used in CampusHub, but its project files, users and future deployment will be separate. No paid API is required for local use.
 
 ## Features
