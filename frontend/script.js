@@ -24,10 +24,10 @@ const API_ORIGIN=window.STOREFLOW_API_ORIGIN||"";
 const apiUrl=path=>API_ORIGIN+"/api"+path;
 let backendState="connecting",lastBackendContact=0,connectionPromise=null,connectionStarted=Date.now(),connectionTicker=null;
 function connectionState(next){backendState=next;const banner=$("liveConnection");if(banner){banner.hidden=$("sidebar").hidden||next==="ready";banner.textContent=next==="connecting"?"Your store service is starting. Please wait while we reconnect…":next==="unavailable"?"Connection interrupted. Try your action again when ready.":""}const el=$("authConnection");if(!el)return;
- el.dataset.state=next;el.replaceChildren();if(next==="connecting"){const spinner=document.createElement("span");spinner.className="connection-spinner";spinner.setAttribute("aria-hidden","true");el.append(spinner," Connecting to your workspace…");const note=document.createElement("small");note.className="wait-note";note.textContent="Starting the store service. Please wait; first access after inactivity may take about a minute.";el.append(note);const elapsed=document.createElement("span");elapsed.id="connectionElapsed";elapsed.className="wait-elapsed";el.append(elapsed);updateElapsed()}
+ el.dataset.state=next;el.replaceChildren();if(next==="connecting"){const spinner=document.createElement("span");spinner.className="connection-spinner";spinner.setAttribute("aria-hidden","true");el.append(spinner," Connecting to your workspace…");const note=document.createElement("small");note.className="wait-note";note.textContent="Starting the store service. Please wait; we’ll reconnect automatically.";el.append(note);const elapsed=document.createElement("span");elapsed.id="connectionElapsed";elapsed.className="wait-elapsed";el.append(elapsed);updateElapsed()}
  else if(next==="ready")el.textContent="Connected securely";else{el.textContent="Couldn't connect to the store service. ";const retry=document.createElement("button");retry.type="button";retry.className="text-button";retry.textContent="Try again";retry.onclick=()=>ensureBackend().catch(()=>{});el.append(retry)}}
 function updateElapsed(){const el=$("connectionElapsed");if(el)el.textContent=Math.max(0,Math.floor((Date.now()-connectionStarted)/1000))+"s elapsed"}
-async function checkHealth(){const res=await fetch(apiUrl("/health"),{cache:"no-store",credentials:"omit",signal:AbortSignal.timeout(18000)});if(res.ok&&(await res.json().catch(()=>null))?.status==="ok"){lastBackendContact=Date.now();return true}return false}
+async function checkHealth(){const res=await fetch(apiUrl("/health"),{cache:"no-store",credentials:"same-origin",signal:AbortSignal.timeout(18000)});if(res.ok&&(await res.json().catch(()=>null))?.status==="ok"){lastBackendContact=Date.now();return true}return false}
 function ensureBackend(){
  if(backendState==="ready"&&Date.now()-lastBackendContact<9*60*1000)return Promise.resolve();
  if(connectionPromise)return connectionPromise;
@@ -39,7 +39,7 @@ function ensureBackend(){
 }
 async function api(path,opts={}){
  await ensureBackend();
- let r;try{r=await fetch(apiUrl(path),{signal:AbortSignal.timeout(60000),credentials:"omit",...opts,headers:{"Content-Type":"application/json",...(token?{"Authorization":"Bearer "+token}:{}),...(storeId?{"X-Store-Id":storeId}:{}),...opts.headers}})}
+ let r;try{r=await fetch(apiUrl(path),{signal:AbortSignal.timeout(60000),credentials:"same-origin",...opts,headers:{"Content-Type":"application/json",...(token?{"Authorization":"Bearer "+token}:{}),...(storeId?{"X-Store-Id":storeId}:{}),...opts.headers}})}
  catch{lastBackendContact=0;connectionState("unavailable");throw Error("Connection interrupted. Check the server and try again.")}
  const body=await r.json().catch(()=>null);
  if(body===null){lastBackendContact=0;connectionState("unavailable");throw Error("The store service is not ready yet. Please try again.")}
