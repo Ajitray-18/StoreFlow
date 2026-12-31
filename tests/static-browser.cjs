@@ -24,6 +24,8 @@ const assert=require("node:assert/strict");
  });
  await page.goto(base);
  await page.getByRole("heading",{name:"Sign in to StoreFlow"}).waitFor();
+ assert.equal(await page.locator(".auth-brand .brandmark svg.sf-icon").count(),1);
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,"mobile auth form fits viewport");
  await page.locator("#authConnection").getByText("Starting the store service.",{exact:false}).waitFor();
  await page.getByRole("button",{name:"Create account",exact:true}).click();
  await page.getByRole("heading",{name:"Create your StoreFlow account"}).waitFor();

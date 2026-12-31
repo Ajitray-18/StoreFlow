@@ -15,7 +15,7 @@ fs.rmSync(out,{recursive:true,force:true});fs.mkdirSync(out,{recursive:true});
 for(const file of ["index.html","style.css","domain.js","operations.js","advanced.js","upgrade.js","script.js","sw.js","manifest.webmanifest","icon-192.png","icon-512.png","vendor"])
  fs.cpSync(path.join(__dirname,file),path.join(out,file),{recursive:true});
 fs.writeFileSync(path.join(out,"api-config.js"),"window.STOREFLOW_API_ORIGIN = "+JSON.stringify(origin?.origin||"")+";\n");
-if(serverless){const sw=path.join(out,"sw.js");fs.writeFileSync(sw,fs.readFileSync(sw,"utf8").replace("storeflow-shell-v2.0.0","storeflow-shell-v3-serverless"));}
+if(serverless){const sw=path.join(out,"sw.js");fs.writeFileSync(sw,fs.readFileSync(sw,"utf8").replace("storeflow-shell-v3.1.0","storeflow-shell-v3.1-serverless"));}
 const p=path.join(out,"index.html");
 const policy="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' "+(origin?" "+origin.origin:"")+"; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'";
 fs.writeFileSync(p,fs.readFileSync(p,"utf8").replace("<head>",'<head>\n<meta http-equiv="Content-Security-Policy" content="'+policy+'"><meta name="referrer" content="no-referrer">'));

@@ -16,7 +16,8 @@ function applyLanguage(){
  document.querySelectorAll("[data-page]").forEach(a=>{const icon=a.querySelector("span");if(icon)a.replaceChildren(icon,document.createTextNode(uiText(pages[a.dataset.page])))});
  $("breadcrumb").textContent=uiText(pages[currentPage]||"Overview");
  if(uiLanguage==="hi")for(const el of $("app").querySelectorAll("h1,h2,h3,.metric-top,.btn")){
-   if(el.childElementCount===0&&HI[el.textContent.trim().replace(/^＋ /,"")])el.textContent=uiText(el.textContent.trim().replace(/^＋ /,""));
+   const target=el.querySelector(".btn-label,.metric-label")||(el.childElementCount===0?el:null);
+   if(target&&HI[target.textContent.trim().replace(/^＋ /,"")])target.textContent=uiText(target.textContent.trim().replace(/^＋ /,""));
  }
  $("workspaceSearch").setAttribute("aria-label",uiText("Search workspace"));$("workspaceSearch").title=uiText("Search workspace")+" (Ctrl+K)";
  $("workspaceBell").setAttribute("aria-label",uiText("Notifications"));$("workspaceHelp").setAttribute("aria-label",uiText("Help"));
