@@ -3,6 +3,10 @@
 const fs=require("node:fs");
 const path=require("node:path");
 const serverless=process.env.STOREFLOW_SERVERLESS==="1";
+// A single guarded smoke test exercises real SQL on isolated branch previews only.
+if(serverless&&process.env.VERCEL_ENV==="preview"&&process.env.DB_USER?.endsWith(".sf_preview")){
+ require("node:child_process").execFileSync(process.execPath,[path.join(__dirname,"preview-db-smoke.cjs")],{stdio:"inherit",timeout:90000});
+}
 const origin=serverless?null:new URL(process.env.STOREFLOW_API_ORIGIN||"https://storeflow-6fsf.onrender.com");
 const local=origin?.protocol==="http:"&&["127.0.0.1","localhost"].includes(origin.hostname);
 if(origin&&((origin.protocol!=="https:"&&!local)||origin.username||origin.password||origin.pathname!=="/"||origin.search||origin.hash))throw Error("Specify the backend HTTPS origin only.");
